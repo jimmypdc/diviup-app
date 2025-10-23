@@ -1,0 +1,1 @@
+export default function CalendarPage(){return <div className="card p-6">Calendar (RRULE editor + swap/request) — stub</div>;}

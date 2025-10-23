@@ -1,0 +1,194 @@
+// prisma/schema.prisma
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  phone       String?
+  image       String?
+  twoFASecret String?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  families     FamilyMember[]
+  messages     Message[]      @relation("MessageAuthor")
+  expensesPaid Expense[]      @relation("ExpensePayer")
+  allocations  Allocation[] // opposite side for Allocation.user
+  auditLogs    AuditLog[]     @relation("AuditActor")
+}
+
+model Family {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Pointer to latest/active agreement (one specific Agreement)
+  agreementId String?    @unique
+  agreement   Agreement? @relation("FamilyCurrentAgreement", fields: [agreementId], references: [id])
+
+  // Historical list of agreements (one-to-many from Family to Agreement)
+  agreements Agreement[] @relation("FamilyAgreements")
+
+  members   FamilyMember[]
+  events    CalendarEvent[]
+  threads   MessageThread[]
+  expenses  Expense[]
+  payments  Payment[]
+  exports   Export[]
+  auditLogs AuditLog[]
+}
+
+model FamilyMember {
+  id          String @id @default(cuid())
+  familyId    String
+  userId      String
+  role        String // parent, attorney_view, guardian_view
+  permissions Json?
+
+  family Family @relation(fields: [familyId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([familyId, userId])
+}
+
+model Agreement {
+  id        String    @id @default(cuid())
+  familyId  String
+  version   Int       @default(1)
+  effective DateTime
+  jsonRules Json
+  signedAt  DateTime?
+
+  // Historical relationship: many Agreements per Family
+  family Family @relation("FamilyAgreements", fields: [familyId], references: [id])
+
+  // Back-reference for the Family's "current agreement" pointer
+  currentFor Family? @relation("FamilyCurrentAgreement")
+}
+
+model CalendarEvent {
+  id        String   @id @default(cuid())
+  familyId  String
+  type      String // exchange, appointment, school, holiday, travel
+  title     String
+  rrule     String?
+  startAt   DateTime
+  endAt     DateTime
+  location  String?
+  notes     String?
+  createdBy String
+  auditLog  Json?
+
+  family Family @relation(fields: [familyId], references: [id])
+}
+
+model MessageThread {
+  id        String   @id @default(cuid())
+  familyId  String
+  topic     String
+  pinned    Boolean  @default(false)
+  createdBy String
+  createdAt DateTime @default(now())
+
+  family   Family    @relation(fields: [familyId], references: [id])
+  messages Message[]
+}
+
+model Message {
+  id            String   @id @default(cuid())
+  threadId      String
+  authorId      String
+  body          String
+  toneScore     Int?
+  flagged       String[]
+  attachments   Json?
+  editedHistory Json?
+  createdAt     DateTime @default(now())
+
+  thread MessageThread @relation(fields: [threadId], references: [id])
+  author User          @relation("MessageAuthor", fields: [authorId], references: [id])
+}
+
+model Expense {
+  id           String       @id @default(cuid())
+  familyId     String
+  payerId      String
+  category     String // medical, school, childcare, activities, travel, misc
+  amount       Decimal      @db.Decimal(12, 2)
+  date         DateTime
+  receiptUrls  Json?
+  notes        String?
+  status       String       @default("submitted") // draft/submitted/disputed/approved/paid/partial
+  ruleSnapshot Json
+  allocations  Allocation[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  family Family @relation(fields: [familyId], references: [id])
+  payer  User   @relation("ExpensePayer", fields: [payerId], references: [id])
+}
+
+model Allocation {
+  id         String  @id @default(cuid())
+  expenseId  String
+  userId     String
+  percentage Decimal @db.Decimal(5, 2)
+  amount     Decimal @db.Decimal(12, 2)
+  status     String  @default("owed") // owed/approved/paid/waived
+
+  expense Expense @relation(fields: [expenseId], references: [id])
+  user    User    @relation(fields: [userId], references: [id]) // has opposite on User.allocations
+}
+
+model Payment {
+  id               String    @id @default(cuid())
+  familyId         String
+  fromUserId       String
+  toUserId         String
+  amount           Decimal   @db.Decimal(12, 2)
+  status           String    @default("pending")
+  StripeRef        String?
+  linkedExpenseIds String[]
+  settledAt        DateTime?
+
+  family Family @relation(fields: [familyId], references: [id])
+}
+
+model Export {
+  id        String   @id @default(cuid())
+  familyId  String
+  type      String // calendar/messages/expenses/subpoena
+  sha256    String
+  url       String
+  createdBy String
+  createdAt DateTime @default(now())
+
+  family Family @relation(fields: [familyId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  familyId   String
+  entityType String
+  entityId   String
+  action     String
+  actorId    String
+  timestamp  DateTime @default(now())
+  ip         String?
+  userAgent  String?
+  diff       Json
+  hash       String
+
+  family Family @relation(fields: [familyId], references: [id]) // opposite on Family.auditLogs
+  actor  User   @relation("AuditActor", fields: [actorId], references: [id])
+}

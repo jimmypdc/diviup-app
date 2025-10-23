@@ -1,0 +1,1 @@
+export async function extractTextFromImage(_: { key: string }) { return { text: "", fields: {} }; }

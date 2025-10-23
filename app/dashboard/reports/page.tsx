@@ -1,0 +1,1 @@
+export default function ReportsPage(){return <div className="card p-6">Export wizard & sealed PDF hash — stub</div>; }

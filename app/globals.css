@@ -1,0 +1,73 @@
+/* app/globals.css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Neutral + empathetic theme tokens */
+:root {
+  --background: 210 20% 98%;
+  --foreground: 220 20% 12%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 220 20% 12%;
+
+  --muted: 210 16% 94%;
+  --muted-foreground: 220 10% 40%;
+
+  --border: 210 18% 90%;
+  --accent: 210 16% 94%;
+
+  /* empathetic accent: calm blue */
+  --primary: 210 90% 45%;
+  --primary-foreground: 210 100% 98%;
+  --secondary: 195 70% 41%;
+  --secondary-foreground: 195 100% 98%;
+
+  /* Font stack: ui-sans-serif for modern, readable UX */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Dark theme tokens */
+.dark {
+  --background: 220 18% 10%;
+  --foreground: 0 0% 98%;
+  --card: 220 14% 12%;
+  --card-foreground: 0 0% 98%;
+  --muted: 220 12% 16%;
+  --muted-foreground: 220 10% 70%;
+  --border: 220 12% 18%;
+  --accent: 220 12% 16%;
+  --primary: 210 90% 60%;
+  --primary-foreground: 210 100% 98%;
+  --secondary: 195 70% 55%;
+  --secondary-foreground: 195 100% 98%;
+
+  /* Same font stack for dark mode */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+:root { color-scheme: light dark; }
+html, body { height: 100%; }
+
+@layer base {
+  body {
+    @apply bg-[hsl(var(--background))] text-[hsl(var(--foreground))] font-sans;  /* Explicitly apply font-sans */
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  h1, h2, h3, h4 { @apply tracking-tight font-sans; }  /* Ensure headings inherit */
+  p { @apply leading-7 font-sans; }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] shadow-[0_6px_24px_rgba(0,0,0,0.06)];
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-medium
+           text-[hsl(var(--primary-foreground))] bg-[hsl(var(--primary))] hover:opacity-90 transition font-sans;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-medium
+           border border-[hsl(var(--border))] bg-transparent hover:bg-[hsl(var(--accent))] font-sans;
+  }
+}

@@ -1,0 +1,1 @@
+export default function PaymentsPage(){return <div className="card p-6">Stripe payment requests & reconciliation — stub</div>;}

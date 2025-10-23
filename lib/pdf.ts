@@ -1,0 +1,1 @@
+import "server-only"; export async function renderSealedPdf(_: any){ return { url: "https://files.local/export.pdf", sha256: "stub" }; }

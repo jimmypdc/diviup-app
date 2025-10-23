@@ -1,0 +1,1 @@
+export default function MessagesPage(){return <div className="card p-6">Messages with Tone-check composer — stub</div>;}
