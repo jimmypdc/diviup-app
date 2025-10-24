@@ -1,24 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { ExpenseInput } from "@/lib/zod-schemas";
 import { computeAllocations } from "@/lib/rules-engine";
-import { getSessionUserFamily } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
+import { withFamilyGuard } from "@/lib/guard";
 
-export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const input = ExpenseInput.parse(body);
-  const { user, family } = await getSessionUserFamily(req, input.familyId);
-
-  const agreement = await prisma.agreement.findFirst({ where: { familyId: family.id }});
+export const POST = withFamilyGuard({ bodySchema: ExpenseInput, requireBody: true }, async ({ input, ctx }) => {
+  const agreement = await prisma.agreement.findFirst({ where: { familyId: ctx.familyId }});
   const { allocations, ruleSnapshot, flags } = computeAllocations(agreement?.jsonRules, {
-    familyId: family.id, amount: input.amount, category: input.category
+    familyId: ctx.familyId, amount: input.amount, category: input.category
   });
 
   const expense = await prisma.expense.create({
     data: {
-      familyId: family.id,
-      payerId: user.id,
+      familyId: ctx.familyId,
+      payerId: ctx.userId,
       category: input.category,
       amount: input.amount,
       date: input.date,
@@ -30,16 +26,20 @@ export async function POST(req: NextRequest) {
           userId: a.userId,
           percentage: a.percentage,
           amount: a.amount,
-        }))
-      }
+        })),
+      },
     },
-    include: { allocations: true }
+    include: { allocations: true },
   });
 
   await writeAudit({
-    familyId: family.id, entityType: "expense", entityId: expense.id,
-    action: "create", actorId: user.id, diff: { expense, flags }
+    familyId: ctx.familyId,
+    entityType: "expense",
+    entityId: expense.id,
+    action: "create",
+    actorId: ctx.userId,
+    diff: { expense, flags },
   });
 
   return NextResponse.json({ expense, flags }, { status: 201 });
-}
+});
