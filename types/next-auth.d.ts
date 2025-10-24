@@ -8,5 +8,14 @@ declare module "next-auth" {
       email?: string | null;
       image?: string | null;
     };
+    familyId?: string;
+    role?: string;
+  }
+}
+
+declare module "next-auth/jwt" {
+  interface JWT {
+    familyId?: string;
+    role?: string;
   }
 }
