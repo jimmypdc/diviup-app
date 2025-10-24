@@ -1,27 +1,18 @@
-"use client";
-import { useState } from "react";
+import Link from "next/link";
+import { AuthCard } from "@/components/auth/AuthCard";
+import { EmailAuthForm } from "@/components/auth/EmailAuthForm";
 
 export default function SignInPage() {
-  const [email, setEmail] = useState("");
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    await fetch("/api/auth/signin/email", { method: "POST", body: JSON.stringify({ email }) });
-  }
   return (
-    <div className="mx-auto max-w-md px-6 py-16">
-      <h1 className="text-2xl font-bold">Sign in</h1>
-      <p className="text-sm text-slate-600 mt-2">We’ll email you a magic link.</p>
-      <form onSubmit={submit} className="mt-6 space-y-3">
-        <input
-          className="w-full rounded-xl border border-slate-300 px-4 py-2"
-          placeholder="you@email.com"
-          type="email"
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-          required
-        />
-        <button className="btn-primary w-full" type="submit">Send magic link</button>
-      </form>
-    </div>
+    <AuthCard title="Sign in" subtitle="We’ll email you a magic link to sign in.">
+      <EmailAuthForm mode="signin" />
+      <p className="mt-4 text-xs text-slate-600">
+        New here?{" "}
+        <Link className="underline hover:no-underline" href="/signup">
+          Create an account
+        </Link>
+        .
+      </p>
+    </AuthCard>
   );
 }
