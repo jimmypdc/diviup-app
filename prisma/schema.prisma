@@ -52,6 +52,28 @@ model Family {
   payments  Payment[]
   exports   Export[]
   auditLogs AuditLog[]
+
+  model Family {
+  id           String          @id @default(cuid())
+  name         String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  // pointer to current agreement...
+  agreementId  String?
+  agreement    Agreement?      @relation("FamilyCurrentAgreement", fields: [agreementId], references: [id])
+
+  agreements   Agreement[]     @relation("FamilyAgreements")
+  members      FamilyMember[]
+  events       CalendarEvent[]
+  threads      MessageThread[]
+  expenses     Expense[]
+  payments     Payment[]
+  exports      Export[]
+  auditLogs    AuditLog[]
+  inviteCode   String? @unique
+}
+
 }
 
 model FamilyMember {
