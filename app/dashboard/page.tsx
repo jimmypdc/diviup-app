@@ -9,82 +9,119 @@ import { format } from "date-fns";
 export default async function DashboardHome({
   searchParams,
 }: {
-  searchParams?: { [key: string]: string | string[] | undefined };
+  searchParams?: Record<string, string | string[] | undefined>;
 }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) return <div className="p-6">Please sign in.</div>;
 
   const userId = session.user.id;
-  const familyId = (session as any).familyId as string | undefined;
+  let effectiveFamilyId = (session as any).familyId as string | undefined;
 
-  if (!familyId) {
-    return (
-      <div className="p-6 space-y-4">
-        <h1 className="text-xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-slate-600">
-          No family found for your account yet. Try signing out and back in to trigger bootstrap.
-        </p>
-      </div>
-    );
-  }
-
-  // --- Apply preferred profile & family name once (idempotent) ---
+  // ---------------------------
+  // Landing params from signup:
+  // ---------------------------
   const prefName =
     typeof searchParams?.prefName === "string" ? searchParams.prefName.trim() : "";
   const famName =
     typeof searchParams?.familyName === "string" ? searchParams.familyName.trim() : "";
+  const invite =
+    typeof searchParams?.inviteCode === "string" ? searchParams.inviteCode.trim() : "";
 
-  if (prefName || famName) {
-    // Update user name if not set or different
-    if (prefName) {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { name: true },
-      });
-      if (!user?.name || user.name !== prefName) {
-        await prisma.user.update({ where: { id: userId }, data: { name: prefName } });
-      }
-    }
+  // ---------------------------------------------
+  // Safety net: ensure a family exists for user
+  // ---------------------------------------------
+  if (!effectiveFamilyId) {
+    const membership = await prisma.familyMember.findFirst({
+      where: { userId },
+      select: { familyId: true },
+    });
 
-    if (famName) {
-      // Only set family name if user is the sole member or current name looks generic.
-      const fam = await prisma.family.findUnique({
-        where: { id: familyId },
-        include: { members: true },
+    if (membership?.familyId) {
+      effectiveFamilyId = membership.familyId;
+    } else {
+      const fam = await prisma.family.create({
+        data: {
+          name: `${session.user.name ?? "Family"} (${session.user.email ?? "member"})`,
+          members: { create: { userId, role: "parent" } },
+        },
+        select: { id: true },
       });
-      if (fam) {
-        const generic = /Family\s*\(/i.test(fam.name) || /^Family$/i.test(fam.name);
-        if (fam.members.length <= 1 || generic) {
-          await prisma.family.update({ where: { id: familyId }, data: { name: famName } });
-        }
-      }
+      effectiveFamilyId = fam.id;
     }
-    // We don't redirect—leaving query params is harmless.
   }
 
-  // --- Overview data ---
+  // ------------------------------------------------
+  // Invite code: join existing family for this view
+  // ------------------------------------------------
+  if (invite) {
+    const target = await prisma.family.findFirst({
+      where: {
+        OR: [{ inviteCode: invite }, { id: invite }],
+      },
+      select: { id: true },
+    });
+
+    if (target) {
+      const already = await prisma.familyMember.findUnique({
+        where: { familyId_userId: { familyId: target.id, userId } },
+      });
+      if (!already) {
+        await prisma.familyMember.create({
+          data: { familyId: target.id, userId, role: "parent" },
+        });
+      }
+      effectiveFamilyId = target.id;
+    }
+  }
+
+  // ------------------------------------------------
+  // Apply preferred profile & family name (idempotent)
+  // ------------------------------------------------
+  if (prefName) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    if (!user?.name || user.name !== prefName) {
+      await prisma.user.update({ where: { id: userId }, data: { name: prefName } });
+    }
+  }
+
+  if (famName) {
+    const fam = await prisma.family.findUnique({
+      where: { id: effectiveFamilyId! },
+      include: { members: true },
+    });
+    if (fam) {
+      const generic = /Family\s*\(/i.test(fam.name) || /^Family$/i.test(fam.name);
+      if (fam.members.length <= 1 || generic) {
+        await prisma.family.update({ where: { id: fam.id }, data: { name: famName } });
+      }
+    }
+  }
+
+  // ----------------
+  // Overview queries
+  // ----------------
   const now = new Date();
   const weekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   const [upcomingEvents, recentExpenses, myOwedAllocations, recentThreads] =
     await Promise.all([
       prisma.calendarEvent.findMany({
-        where: { familyId, startAt: { gte: now, lte: weekFromNow } },
+        where: { familyId: effectiveFamilyId!, startAt: { gte: now, lte: weekFromNow } },
         orderBy: { startAt: "asc" },
         take: 5,
       }),
       prisma.expense.findMany({
-        where: { familyId },
+        where: { familyId: effectiveFamilyId! },
         orderBy: { createdAt: "desc" },
         include: { allocations: true, payer: true },
         take: 5,
       }),
       prisma.allocation.aggregate({
         _sum: { amount: true },
-        where: { userId, status: { in: ["owed"] }, expense: { familyId } },
+        where: { userId, status: { in: ["owed"] }, expense: { familyId: effectiveFamilyId! } },
       }),
       prisma.messageThread.findMany({
-        where: { familyId },
+        where: { familyId: effectiveFamilyId! },
         orderBy: { createdAt: "desc" },
         take: 5,
         include: {
@@ -97,18 +134,22 @@ export default async function DashboardHome({
       }),
     ]);
 
-  // Sum allocations owed to me = allocations of other users on expenses I paid (status: owed)
   const owedToMeAgg = await prisma.allocation.aggregate({
     _sum: { amount: true },
     where: {
       status: { in: ["owed"] },
       userId: { not: userId },
-      expense: { familyId, payerId: userId },
+      expense: { familyId: effectiveFamilyId!, payerId: userId },
     },
   });
 
   const myOwe = Number(myOwedAllocations._sum.amount ?? 0);
   const theyOwe = Number(owedToMeAgg._sum.amount ?? 0);
+
+  const showWelcome =
+    upcomingEvents.length === 0 &&
+    recentExpenses.length === 0 &&
+    recentThreads.length === 0;
 
   return (
     <div className="space-y-6">
@@ -119,50 +160,29 @@ export default async function DashboardHome({
         </p>
       </div>
 
+      {/* Welcome checklist for fresh families */}
+      {showWelcome && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Get started</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <ChecklistRow n="1" title="Add your co-parent" hint="Share your family’s invite code so they can join." href="/dashboard/profile" link="View profile" />
+            <ChecklistRow n="2" title="Add your first event" hint="Exchanges, school, appointments, travel—keep everyone aligned." href="/dashboard/calendar" link="Open calendar" />
+            <ChecklistRow n="3" title="Log an expense" hint="Upload a receipt—Diviup will split it automatically by your rules." href="/dashboard/expenses" link="Add expense" />
+          </CardContent>
+        </Card>
+      )}
+
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Upcoming (7 days)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold">{upcomingEvents.length}</div>
-            <div className="mt-2 text-xs text-slate-500">Calendar events</div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">You owe</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold">${myOwe.toFixed(2)}</div>
-            <div className="mt-2 text-xs text-slate-500">Open allocations</div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Owed to you</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold">${theyOwe.toFixed(2)}</div>
-            <div className="mt-2 text-xs text-slate-500">Open allocations from others</div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Recent expenses</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold">{recentExpenses.length}</div>
-            <div className="mt-2 text-xs text-slate-500">Last 5 submitted</div>
-          </CardContent>
-        </Card>
+        <KpiCard title="Upcoming (7 days)" value={String(upcomingEvents.length)} hint="Calendar events" />
+        <KpiCard title="You owe" value={`$${myOwe.toFixed(2)}`} hint="Open allocations" />
+        <KpiCard title="Owed to you" value={`$${theyOwe.toFixed(2)}`} hint="Open allocations from others" />
+        <KpiCard title="Recent expenses" value={String(recentExpenses.length)} hint="Last 5 submitted" />
       </div>
 
-      {/* Upcoming + Recent Activity */}
+      {/* Upcoming + Recent activity */}
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Upcoming events */}
         <Card>
@@ -272,32 +292,53 @@ export default async function DashboardHome({
           <CardTitle>Quick actions</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Link
-            className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50"
-            href="/dashboard/expenses"
-          >
+          <Link className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50" href="/dashboard/expenses">
             Add expense
           </Link>
-          <Link
-            className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50"
-            href="/dashboard/messages"
-          >
+          <Link className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50" href="/dashboard/messages">
             New message
           </Link>
-          <Link
-            className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50"
-            href="/dashboard/calendar"
-          >
+          <Link className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50" href="/dashboard/calendar">
             Add event
           </Link>
-          <Link
-            className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50"
-            href="/dashboard/reports"
-          >
+          <Link className="rounded-xl border px-4 py-3 text-sm font-medium hover:bg-slate-50" href="/dashboard/reports">
             Export PDF bundle
           </Link>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function KpiCard({ title, value, hint }: { title: string; value: string; hint: string }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-sm">{title}</CardTitle></CardHeader>
+      <CardContent>
+        <div className="text-2xl font-semibold">{value}</div>
+        <div className="mt-2 text-xs text-slate-500">{hint}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ChecklistRow({
+  n, title, hint, href, link,
+}: {
+  n: string;
+  title: string;
+  hint: string;
+  href: string;
+  link: string;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border">{n}</span>
+      <div>
+        <div className="font-medium">{title}</div>
+        <div className="text-slate-600 text-xs">{hint}</div>
+      </div>
+      <Link href={href} className="ml-auto underline hover:no-underline">{link}</Link>
     </div>
   );
 }

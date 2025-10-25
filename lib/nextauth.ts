@@ -2,35 +2,31 @@
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import type { NextAuthOptions } from "next-auth";
 import EmailProvider from "next-auth/providers/email";
-import { prisma } from "./db";
 import nodemailer from "nodemailer";
+import { prisma } from "./db";
 
+// Mailhog (dev) transport — no auth
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "localhost",
   port: Number(process.env.SMTP_PORT || 1025),
-  // IMPORTANT: do NOT pass `auth` for Mailhog
   secure: false,
-  ignoreTLS: true, // Mailhog is plaintext SMTP
+  ignoreTLS: true,
 });
 
+// Ensure user has a primary family; create if missing
 async function ensurePrimaryFamily(userId: string, email?: string | null, name?: string | null) {
-  // If the user already belongs to a family, return it
   const existing = await prisma.familyMember.findFirst({
     where: { userId },
     include: { family: true },
   });
-  if (existing) {
-    return { familyId: existing.familyId, role: existing.role };
-  }
+  if (existing) return { familyId: existing.familyId, role: existing.role };
 
-  // Otherwise create a new Family and add this user as a parent
   const fam = await prisma.family.create({
     data: {
       name: `${name ?? "Family"} (${email ?? "member"})`,
-      members: {
-        create: { userId, role: "parent" },
-      },
+      members: { create: { userId, role: "parent" } },
     },
+    select: { id: true },
   });
 
   return { familyId: fam.id, role: "parent" };
@@ -45,43 +41,45 @@ export const authOptions: NextAuthOptions = {
       from: process.env.EMAIL_FROM || "noreply@diviup.local",
       maxAge: 60 * 15,
       async sendVerificationRequest({ identifier, url }) {
-        const res = await transporter.sendMail({
+        const { host } = new URL(url);
+        const result = await transporter.sendMail({
           to: identifier,
           from: process.env.EMAIL_FROM || "noreply@diviup.local",
-          subject: "Sign in to Diviup",
-          text: `Click to sign in: ${url}`,
-          html: `<p>Click to sign in:</p><p><a href="${url}">${url}</a></p>`,
+          subject: "Finish setting up your Diviup account",
+          text: `Finish setup:\n${url}\n\nThis link expires in 15 minutes.`,
+          html: `
+            <div style="font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding:24px">
+              <h2>Finish account setup</h2>
+              <p>Click the button below to complete your sign-in and set up your account.</p>
+              <p><a href="${url}" style="display:inline-block;background:#111;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none">Finish setup</a></p>
+              <p style="color:#687076;font-size:12px">This link expires in 15 minutes. If you didn’t request it, you can ignore this message.</p>
+              <p style="color:#687076;font-size:12px">${host}</p>
+            </div>
+          `,
         });
-        if (!res.accepted?.length) throw new Error("Email not sent");
+        if (!result.accepted?.length) throw new Error("Email not sent");
       },
     }),
   ],
   events: {
-    // Fires only when a brand-new DB user is created by the adapter
     async createUser({ user }) {
-      // Best-effort bootstrap; if it races, the signIn callback below will still ensure it.
       await ensurePrimaryFamily(user.id, user.email, user.name);
     },
   },
   callbacks: {
-    // Put familyId + role on the JWT every sign-in
-    async jwt({ token, user, trigger }) {
-      // When user exists (first sign-in) or on explicit refresh, make sure we have family in token
-      if ((user && user.id) || trigger === "signIn") {
-        const uid = user?.id ?? token.sub!;
-        const info = await ensurePrimaryFamily(uid, user?.email ?? null, user?.name ?? null);
+    async jwt({ token, user }) {
+      // First sign-in (user defined) or if family missing: ensure family and stamp JWT
+      if (user?.id || !token.familyId) {
+        const info = await ensurePrimaryFamily(user?.id ?? (token.sub as string), user?.email ?? null, user?.name ?? null);
         token.familyId = info.familyId;
         token.role = info.role;
       }
       return token;
     },
-    // Expose to the session object for client components
     async session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.sub as string;
-        (session as any).familyId = token.familyId as string | undefined;
-        (session as any).role = token.role as string | undefined;
-      }
+      if (session.user && token.sub) session.user.id = token.sub;
+      (session as any).familyId = token.familyId as string | undefined;
+      (session as any).role = token.role as string | undefined;
       return session;
     },
   },

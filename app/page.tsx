@@ -14,7 +14,7 @@ import {
   Mail,
   Sparkles,
   ArrowRight,
-  CheckCircle2,
+  CheckCircle2, 
 } from "lucide-react";
 
 // Tailwind-only, self-contained homepage component you can drop into app/page.tsx or any route.

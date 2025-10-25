@@ -16,6 +16,7 @@ const SignupSchema = z.object({
   email: z.string().email(),
   name: z.string().min(1, "Please enter your name").max(120),
   familyName: z.string().max(120).optional(),
+  inviteCode: z.string().max(64).optional(),
   agree: z.literal(true, { errorMap: () => ({ message: "You must accept the Terms & Privacy." }) }),
 });
 
@@ -32,13 +33,13 @@ export default function SignUpPage() {
   async function onSubmit(values: FormValues) {
     setLoading(true);
     try {
-      // Pass preferred name/family via callbackUrl query so we can apply it on first landing.
-      const callbackUrl = `/dashboard?prefName=${encodeURIComponent(values.name)}${values.familyName ? `&familyName=${encodeURIComponent(values.familyName)}` : ""}`;
-      await signIn("email", {
-        email: values.email,
-        redirect: true,
-        callbackUrl,
-      });
+      const qp = new URLSearchParams();
+      qp.set("prefName", values.name);
+      if (values.familyName) qp.set("familyName", values.familyName);
+      if (values.inviteCode) qp.set("inviteCode", values.inviteCode);
+      const callbackUrl = `/dashboard?${qp.toString()}`;
+
+      await signIn("email", { email: values.email, redirect: true, callbackUrl });
       setSent(true);
     } finally {
       setLoading(false);
@@ -48,7 +49,7 @@ export default function SignUpPage() {
   return (
     <AuthCard
       title="Create your account"
-      subtitle="We’ll email you a one-time link. Clicking it completes setup."
+      subtitle="We’ll email you a one-time link. Clicking it finishes setup."
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
@@ -67,6 +68,12 @@ export default function SignUpPage() {
           <Label htmlFor="familyName">Family name (optional)</Label>
           <Input id="familyName" placeholder="e.g., Alex & Jordan Family" {...register("familyName")} />
           {errors.familyName && <p className="mt-1 text-xs text-red-600">{errors.familyName.message}</p>}
+        </div>
+
+        <div>
+          <Label htmlFor="inviteCode">Invite code (optional)</Label>
+          <Input id="inviteCode" placeholder="Paste invite code" {...register("inviteCode")} />
+          {errors.inviteCode && <p className="mt-1 text-xs text-red-600">{errors.inviteCode.message}</p>}
         </div>
 
         <label className="flex items-start gap-2 text-sm">

@@ -9,28 +9,27 @@ generator client {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String?
-  phone        String?
-  image        String?
-  twoFASecret  String?
-  status       String   @default("active")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  phone         String?
+  image         String?
+  twoFASecret   String?
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  // ✅ add this line:
-  emailVerified DateTime?   // required by NextAuth adapter
+  // ✅ required by NextAuth Email provider
+  emailVerified DateTime?
 
-  families     FamilyMember[]
-  messages     Message[]        @relation("MessageAuthor")
-  expensesPaid Expense[]        @relation("ExpensePayer")
-  allocations  Allocation[]
-  auditLogs    AuditLog[]       @relation("AuditActor")
-  accounts     Account[]
-  sessions     Session[]
+  families      FamilyMember[]
+  messages      Message[]        @relation("MessageAuthor")
+  expensesPaid  Expense[]        @relation("ExpensePayer")
+  allocations   Allocation[]
+  auditLogs     AuditLog[]       @relation("AuditActor")
+  accounts      Account[]
+  sessions      Session[]
 }
-
 
 model Family {
   id        String   @id @default(cuid())
@@ -52,28 +51,7 @@ model Family {
   payments  Payment[]
   exports   Export[]
   auditLogs AuditLog[]
-
-  model Family {
-  id           String          @id @default(cuid())
-  name         String
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-
-  // pointer to current agreement...
-  agreementId  String?
-  agreement    Agreement?      @relation("FamilyCurrentAgreement", fields: [agreementId], references: [id])
-
-  agreements   Agreement[]     @relation("FamilyAgreements")
-  members      FamilyMember[]
-  events       CalendarEvent[]
-  threads      MessageThread[]
-  expenses     Expense[]
-  payments     Payment[]
-  exports      Export[]
-  auditLogs    AuditLog[]
-  inviteCode   String? @unique
-}
-
+  inviteCode String?  @unique
 }
 
 model FamilyMember {
